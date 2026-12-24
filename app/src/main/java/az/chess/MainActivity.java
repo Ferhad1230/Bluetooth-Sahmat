@@ -18,11 +18,22 @@ public class MainActivity extends Activity {
  volatile BluetoothServerSocket server;
  volatile int generation=0;
  Chess game=new Chess(), shown=game;
+ Dama dama=new Dama(), shownD=dama;
+ boolean isDama=false, chosenDama=false;
+ boolean turn(){return isDama?dama.white:game.white;}
+ boolean legal(int a,int z){return isDama?dama.legal(a,z):game.legal(a,z);}
+ boolean own(int i){return isDama?dama.side(dama.b[i],myWhite):game.side(game.b[i],myWhite);}
+ String result(){return isDama?dama.result():game.result();}
+ void applyMove(int a,int z){if(isDama){dama.apply(a,z);dama.record();}else{game.apply(a,z);game.record();}}
+ void selectMode(boolean d){
+  if(connected||pending)return;
+  chosenDama=d;isDama=d;game=new Chess();dama=new Dama();moves.clear();review=false;selected=-1;status="Bluetooth ilə "+(d?"dama":"şahmat");render();
+ }
  ArrayList<Integer> moves=new ArrayList<>();
  boolean myWhite=true,connected=false,pending=false,review=false;
  int selected=-1,cursor=0;
  String status="Bluetooth ilə şahmat";
- LinearLayout root,controls,card,nav;
+ LinearLayout root,controls,card,nav,selector;
  TextView heading,sub;
  Board board;
  int dp(float n){return Math.round(n*getResources().getDisplayMetrics().density);}
@@ -49,9 +60,10 @@ public class MainActivity extends Activity {
   root=vertical();scroll.addView(root);setContentView(scroll);
   LinearLayout bar=new LinearLayout(this);bar.setGravity(Gravity.CENTER_VERTICAL);bar.setPadding(dp(16),dp(12),dp(16),dp(12));bar.setBackgroundColor(0xff2c211b);root.addView(bar);
   TextView icon=label("♞",30,cream);bar.addView(icon);
-  heading=label("Bluetooth Şahmat",22,0xfffaf4e9);bold(heading);heading.setPadding(dp(10),0,0,0);bar.addView(heading,new LinearLayout.LayoutParams(0,-2,1));
+  heading=label("Şahmat və Dama",22,0xfffaf4e9);bold(heading);heading.setPadding(dp(10),0,0,0);bar.addView(heading,new LinearLayout.LayoutParams(0,-2,1));
   TextView rev=label("▤",26,cream);rev.setContentDescription("Gedişlərə bax");rev.setPadding(dp(12),0,dp(4),0);bar.addView(rev);
   rev.setOnClickListener(v->{if(moves.isEmpty()){toast("Hələ gediş yoxdur");return;}review=!review;cursor=moves.size();selected=-1;render();});
+  selector=new LinearLayout(this);selector.setPadding(dp(14),dp(10),dp(14),0);root.addView(selector);
   card=vertical();LinearLayout.LayoutParams cp=new LinearLayout.LayoutParams(-1,-2);cp.setMargins(dp(14),dp(14),dp(14),dp(14));root.addView(card,cp);
   board=new Board();root.addView(board,-1,-2);
   nav=new LinearLayout(this);nav.setGravity(Gravity.CENTER);nav.setPadding(dp(12),dp(14),dp(12),dp(4));root.addView(nav);
@@ -64,18 +76,32 @@ public class MainActivity extends Activity {
  String square(int i){return ""+(char)('a'+i%8)+(8-i/8);}
  String moveText(int m,Chess state){int a=m/64,z=m%64;char p=Character.toUpperCase(state.b[a]);return (p=='P'?"":String.valueOf(p))+" "+square(a)+" → "+square(z);}
  void render(){
-  shown=game;
-  if(review){shown=new Chess();for(int j=0;j<cursor&&j<moves.size();j++){int m=moves.get(j);shown.apply(m/64,m%64);shown.record();}}
+  shown=game;shownD=dama;
+  if(review){
+   if(isDama){shownD=new Dama();for(int j=0;j<cursor&&j<moves.size();j++){int m=moves.get(j);shownD.apply(m/64,m%64);shownD.record();}}
+   else{shown=new Chess();for(int j=0;j<cursor&&j<moves.size();j++){int m=moves.get(j);shown.apply(m/64,m%64);shown.record();}}
+  }
+  heading.setText(isDama?"Bluetooth Dama":"Şahmat və Dama");
   card.removeAllViews();LinearLayout line=new LinearLayout(this);line.setGravity(Gravity.CENTER_VERTICAL);card.addView(line);
   TextView avatar=label("♞",32,cream);avatar.setGravity(Gravity.CENTER);avatar.setBackground(rounded(0xff684a36,28));line.addView(avatar,dp(50),dp(50));
   LinearLayout bubble=vertical();bubble.setBackground(rounded(0xfff6f1e8,16));bubble.setPadding(dp(14),dp(10),dp(14),dp(10));
   LinearLayout.LayoutParams bp=new LinearLayout.LayoutParams(0,-2,1);bp.leftMargin=dp(10);line.addView(bubble,bp);
-  String headline=review?"Gedişlərə baxış":connected?"Oyun": "Şahmat masası";
+  String headline=review?"Gedişlərə baxış":connected?"Oyun": (isDama?"Dama masası":"Şahmat masası");
   TextView h=label(headline,17,0xff302820);bold(h);bubble.addView(h);
   String detail=status;
-  if(review){if(cursor==0)detail="Başlanğıc mövqe";else{Chess prev=new Chess();for(int j=0;j<cursor-1;j++){int m=moves.get(j);prev.apply(m/64,m%64);}detail=moveText(moves.get(cursor-1),prev);}}
+  if(review){if(cursor==0)detail="Başlanğıc mövqe";else if(isDama){int m=moves.get(cursor-1);detail=square(m/64)+" → "+square(m%64);}else{Chess prev=new Chess();for(int j=0;j<cursor-1;j++){int m=moves.get(j);prev.apply(m/64,m%64);}detail=moveText(moves.get(cursor-1),prev);}}
   else if(connected)detail=(myWhite?"Siz ağsınız":"Siz qarasınız")+" · "+status;
   TextView d=label(detail,15,0xff53483c);d.setPadding(0,dp(3),0,0);bubble.addView(d);
+  selector.removeAllViews();selector.setVisibility(connected||pending?View.GONE:View.VISIBLE);
+  if(!connected&&!pending){
+   for(int j=0;j<2;j++){
+    final boolean chooseD=j==1;
+    TextView b=label(chooseD?"Dama":"Şahmat",17,0xffffffff);bold(b);b.setGravity(Gravity.CENTER);
+    b.setPadding(dp(10),dp(10),dp(10),dp(10));b.setBackground(rounded(chooseD==chosenDama?green:0xff514032,10));
+    LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);lp.setMargins(dp(3),0,dp(3),0);selector.addView(b,lp);
+    b.setOnClickListener(v->selectMode(chooseD));
+   }
+  }
   board.invalidate();nav.removeAllViews();controls.removeAllViews();
   if(review){
    navButton("‹",()->{if(cursor>0)cursor--;render();});
@@ -83,8 +109,9 @@ public class MainActivity extends Activity {
    navButton("›",()->{if(cursor<moves.size())cursor++;render();});
    action(controls,"Oyuna qayıt",green,()->{review=false;render();});
   }else{
-   TextView n=label(connected?(game.white?"Ağların növbəsi":"Qaraların növbəsi"):"İnternetsiz • Bluetooth",15,muted);nav.addView(n);
+   TextView n=label(connected?(turn()?"Ağların növbəsi":"Qaraların növbəsi"):"İnternetsiz • Bluetooth",15,muted);nav.addView(n);
    if(!connected){
+
     action(controls,"Oyun yarat — ağ",green,()->ready(()->host()));
     action(controls,"Oyuna qoşul — qara",0xff70523c,()->ready(()->choose()));
     action(controls,"Bluetooth ayarları",0xff514032,()->startActivity(new Intent(android.provider.Settings.ACTION_BLUETOOTH_SETTINGS)));
@@ -116,8 +143,18 @@ public class MainActivity extends Activity {
     c.save();c.clipRect(x,y,x+cell,y+cell);Random rng=new Random(idx+98);
     for(int k=0;k<22;k++){float yy=y+rng.nextFloat()*cell;p.setColor(k%2==0?0x145d3318:0x20fff0c5);p.setStrokeWidth(0.6f+rng.nextFloat()*1.3f);c.drawLine(x,yy,x+cell,yy+2,p);}c.restore();
     if(idx==selected||(last>=0&&(idx==last/64||idx==last%64))){p.setColor(idx==selected?0x99e5c04a:0x88f6d44d);c.drawRect(x,y,x+cell,y+cell,p);}
-    if(selected>=0&&!review&&game.legal(selected,idx)){p.setColor(0x88544421);c.drawCircle(x+cell/2,y+cell/2,cell*.11f,p);}
-    char piece=shown.b[idx];int g=symbols.indexOf(piece);
+    if(selected>=0&&!review&&legal(selected,idx)){p.setColor(0x88544421);c.drawCircle(x+cell/2,y+cell/2,cell*.11f,p);}
+    char piece=isDama?shownD.b[idx]:shown.b[idx];int g=isDama?-1:symbols.indexOf(piece);
+    if(isDama&&piece!='.'){
+     boolean lightPiece=piece=='w'||piece=='W';boolean king=piece=='W'||piece=='B';
+     float cx=x+cell/2,cy=y+cell/2,rad=cell*.39f;
+     p.setColor(0xff49301e);c.drawCircle(cx,cy+cell*.035f,rad,p);
+     p.setShader(new RadialGradient(cx-rad*.35f,cy-rad*.4f,rad*1.8f,lightPiece?0xffffebc4:0xff89603d,lightPiece?0xffd2a66e:0xff4b2e1c,Shader.TileMode.CLAMP));
+     p.setColor(0xffffffff);c.drawCircle(cx,cy,rad,p);p.setShader(null);
+     p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(cell*.025f);p.setColor(lightPiece?0xffac8050:0xffa57a50);
+     c.drawCircle(cx,cy,rad*.78f,p);c.drawCircle(cx,cy,rad*.60f,p);p.setStyle(Paint.Style.FILL);
+     if(king){p.setTextAlign(Paint.Align.CENTER);p.setTextSize(cell*.40f);p.setColor(lightPiece?0xff76502e:0xffffd799);c.drawText("♛",cx,cy-(p.ascent()+p.descent())/2,p);}
+    }
     if(g>=0){boolean white=Character.isUpperCase(piece);p.setTypeface(Typeface.create("sans-serif",Typeface.NORMAL));p.setTextAlign(Paint.Align.CENTER);p.setTextSize(cell*.80f);float yy=y+cell/2-(p.ascent()+p.descent())/2;
      p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(cell*.035f);p.setColor(0xff261a13);c.drawText(glyph[g],x+cell/2,yy,p);
      p.setStyle(Paint.Style.FILL);p.setColor(white?0xffffedc8:0xff292018);c.drawText(glyph[g],x+cell/2,yy,p);
@@ -130,17 +167,17 @@ public class MainActivity extends Activity {
   public boolean onTouchEvent(android.view.MotionEvent e){if(e.getAction()==android.view.MotionEvent.ACTION_UP&&cell>0){int col=Math.min(7,Math.max(0,(int)(e.getX()/cell))),r=Math.min(7,Math.max(0,(int)(e.getY()/cell)));tap(index(r,col));}return true;}
  }
  void tap(int i){
-  if(review||!connected||game.white!=myWhite||!game.result().isEmpty())return;
-  if(selected>=0&&game.legal(selected,i)){
+  if(review||!connected||turn()!=myWhite||!result().isEmpty())return;
+  if(selected>=0&&legal(selected,i)){
    int a=selected;try{DataOutputStream out=new DataOutputStream(socket.getOutputStream());out.writeInt(a*64+i);out.flush();
-    moves.add(a*64+i);game.apply(a,i);game.record();selected=-1;updateStatus();render();
+    moves.add(a*64+i);applyMove(a,i);selected=isDama?dama.chain:-1;updateStatus();render();
    }catch(IOException e){stop();}
-  }else{selected=game.side(game.b[i],myWhite)?i:-1;render();}
+  }else{selected=isDama&&dama.chain>=0?dama.chain:(own(i)?i:-1);render();}
  }
- void updateStatus(){String result=game.result();status=!result.isEmpty()?result:(game.check(game.white)?"Şah!":"Oyun davam edir");}
+ void updateStatus(){String res=result();status=!res.isEmpty()?res:(isDama?(dama.chain>=0?"Vurmağa davam edin":"Oyun davam edir"):(game.check(game.white)?"Şah!":"Oyun davam edir"));}
  static final UUID ID=UUID.fromString("d872bf06-3d75-4e28-9c70-818a9b157047");
  void host(){
-  stop();myWhite=true;pending=true;status="Rəqibin qoşulması gözlənilir";render();int gen=generation;
+  stop();isDama=chosenDama;myWhite=true;pending=true;status="Rəqibin qoşulması gözlənilir";render();int gen=generation;
   new Thread(()->{try{
    BluetoothServerSocket ss=bt.listenUsingRfcommWithServiceRecord("Bluetooth Chess",ID);
    if(gen!=generation){ss.close();return;}server=ss;
@@ -199,22 +236,37 @@ public class MainActivity extends Activity {
   }).start();
  }
  void attach(BluetoothSocket s,int gen){
-  runOnUiThread(()->{if(gen!=generation){try{s.close();}catch(Exception ignored){}return;}
-   socket=s;connected=true;pending=false;game=new Chess();moves.clear();review=false;cursor=0;selected=-1;updateStatus();render();
-   new Thread(()->{try{DataInputStream in=new DataInputStream(s.getInputStream());while(true){int m=in.readInt();runOnUiThread(()->{
-    if(gen!=generation)return;
-    int a=m/64,z=m%64;
-    if(m<0||m>=4096||game.white==myWhite||!game.result().isEmpty()||!game.legal(a,z)){stop();status="Gediş uyğun deyil";render();return;}
-    moves.add(a*64+z);game.apply(a,z);game.record();selected=-1;updateStatus();render();
-   });}}catch(Exception e){failed(gen);}}).start();
-  });
+  final boolean host=myWhite;
+  final boolean hostMode=isDama;
+  new Thread(()->{
+   try{
+    DataInputStream in=new DataInputStream(s.getInputStream());
+    if(host){DataOutputStream out=new DataOutputStream(s.getOutputStream());out.writeInt(hostMode?4097:4096);out.flush();}
+    int mode=host?(hostMode?4097:4096):in.readInt();
+    if(mode!=4096&&mode!=4097)throw new IOException("Uyğun olmayan oyun versiyası");
+    runOnUiThread(()->{
+     if(gen!=generation){try{s.close();}catch(IOException ignored){}return;}
+     socket=s;isDama=mode==4097;chosenDama=isDama;connected=true;pending=false;
+     game=new Chess();dama=new Dama();moves.clear();review=false;cursor=0;selected=-1;updateStatus();render();
+    });
+    while(true){
+     int m=in.readInt();
+     runOnUiThread(()->{
+      if(gen!=generation)return;
+      int a=m/64,z=m%64;
+      if(m<0||m>=4096||turn()==myWhite||!result().isEmpty()||!legal(a,z)){stop();status="Gediş uyğun deyil";render();return;}
+      moves.add(m);applyMove(a,z);selected=isDama?dama.chain:-1;updateStatus();render();
+     });
+    }
+   }catch(Exception e){failed(gen);}
+  }).start();
  }
  void failed(int gen){runOnUiThread(()->{if(gen==generation){stop();status="Bağlantı kəsildi və ya alınmadı";render();}});}
  void stop(){
   generation++;connected=false;pending=false;selected=-1;
   try{if(socket!=null)socket.close();}catch(Exception ignored){}socket=null;
   try{if(server!=null)server.close();}catch(Exception ignored){}server=null;
-  game=new Chess();status="Bluetooth ilə şahmat";if(root!=null)render();
+  game=new Chess();dama=new Dama();status="Bluetooth ilə "+(isDama?"dama":"şahmat");if(root!=null)render();
  }
  @Override protected void onDestroy(){stop();super.onDestroy();}
 }
