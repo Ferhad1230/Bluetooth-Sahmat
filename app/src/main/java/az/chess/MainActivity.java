@@ -14,8 +14,8 @@ import java.util.*;
 
 public class MainActivity extends Activity {
  BluetoothAdapter bt;
- BluetoothSocket socket;
- BluetoothServerSocket server;
+ volatile BluetoothSocket socket;
+ volatile BluetoothServerSocket server;
  volatile int generation=0;
  Chess game=new Chess(), shown=game;
  ArrayList<Integer> moves=new ArrayList<>();
@@ -33,12 +33,15 @@ public class MainActivity extends Activity {
  LinearLayout vertical(){LinearLayout l=new LinearLayout(this);l.setOrientation(1);return l;}
  @Override public void onCreate(Bundle b){super.onCreate(b);bt=BluetoothAdapter.getDefaultAdapter();show();}
  boolean allowed(){return Build.VERSION.SDK_INT<31||checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT)==PackageManager.PERMISSION_GRANTED;}
+ boolean canCancelDiscovery(){return Build.VERSION.SDK_INT<31||checkSelfPermission(Manifest.permission.BLUETOOTH_SCAN)==PackageManager.PERMISSION_GRANTED;}
  void ready(Runnable a){
   if(bt==null){toast("Bu cihazda Bluetooth yoxdur");return;}
-  if(!allowed()){requestPermissions(new String[]{Manifest.permission.BLUETOOTH_CONNECT},1);return;}
+  if(!allowed()||!canCancelDiscovery()){
+   requestPermissions(Build.VERSION.SDK_INT>=31?new String[]{Manifest.permission.BLUETOOTH_CONNECT,Manifest.permission.BLUETOOTH_SCAN}:new String[]{Manifest.permission.BLUETOOTH_CONNECT},1);return;
+  }
   if(!bt.isEnabled()){startActivityForResult(new Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE),2);return;}a.run();
  }
- @Override public void onRequestPermissionsResult(int r,String[] p,int[] g){super.onRequestPermissionsResult(r,p,g);if(allowed())toast("Davam etmək üçün düyməni yenidən basın");}
+ @Override public void onRequestPermissionsResult(int r,String[] p,int[] g){super.onRequestPermissionsResult(r,p,g);if(allowed())toast("Davam etmək üçün düyməni yenidən basın");else toast("Bluetooth icazəsi lazımdır");}
  @Override protected void onActivityResult(int r,int c,Intent d){super.onActivityResult(r,c,d);if(r==2&&c==RESULT_OK)toast("Davam etmək üçün düyməni yenidən basın");}
  void toast(String s){Toast.makeText(this,s,Toast.LENGTH_SHORT).show();}
  void show(){
@@ -150,7 +153,39 @@ public class MainActivity extends Activity {
  }
  void join(BluetoothDevice d){
   stop();myWhite=false;pending=true;status="Qoşulur…";render();int gen=generation;
-  new Thread(()->{try{BluetoothSocket s=d.createRfcommSocketToServiceRecord(ID);socket=s;s.connect();attach(s,gen);}catch(Exception e){failed(gen);}}).start();
+  new Thread(()->{
+   Exception error=null;
+   for(int attempt=0;attempt<2&&gen==generation;attempt++){
+    BluetoothSocket s=null;
+    try{
+     if(canCancelDiscovery())bt.cancelDiscovery();
+     s=d.createRfcommSocketToServiceRecord(ID);
+     if(gen!=generation){s.close();return;}
+     socket=s;
+     final BluetoothSocket current=s;
+     new Handler(Looper.getMainLooper()).postDelayed(()->{
+      if(gen==generation&&pending&&socket==current){
+       try{current.close();}catch(IOException ignored){}
+      }
+     },15000);
+     s.connect();
+     attach(s,gen);return;
+    }catch(Exception e){
+     error=e;
+     if(s!=null)try{s.close();}catch(IOException ignored){}
+     if(socket==s)socket=null;
+     if(attempt==0)try{Thread.sleep(700);}catch(InterruptedException ignored){return;}
+    }
+   }
+   final Exception cause=error;
+   runOnUiThread(()->{
+    if(gen!=generation)return;
+    stop();status="Qoşulma alınmadı";render();
+    new AlertDialog.Builder(this).setTitle("Bluetooth bağlantısı alınmadı")
+     .setMessage("Hər iki telefonda tətbiqi açın. Telefonları Bluetooth ayarlarında cütləşdirin. Əvvəl ağ tərəfdə Oyun yarat, sonra qara tərəfdə Oyuna qoşul seçin.\n\nXəta: "+(cause==null?"Vaxt bitdi":cause.getClass().getSimpleName()+": "+cause.getMessage()))
+     .setPositiveButton("Bağla",null).show();
+   });
+  }).start();
  }
  void attach(BluetoothSocket s,int gen){
   runOnUiThread(()->{if(gen!=generation){try{s.close();}catch(Exception ignored){}return;}
