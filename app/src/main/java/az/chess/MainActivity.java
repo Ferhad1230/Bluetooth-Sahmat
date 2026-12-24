@@ -141,9 +141,20 @@ public class MainActivity extends Activity {
  static final UUID ID=UUID.fromString("d872bf06-3d75-4e28-9c70-818a9b157047");
  void host(){
   stop();myWhite=true;pending=true;status="Rəqibin qoşulması gözlənilir";render();int gen=generation;
-  new Thread(()->{try{BluetoothServerSocket ss=bt.listenUsingRfcommWithServiceRecord("Bluetooth Chess",ID);server=ss;
-   if(gen!=generation){ss.close();return;}BluetoothSocket s=ss.accept();ss.close();attach(s,gen);
-  }catch(Exception e){failed(gen);}}).start();
+  new Thread(()->{try{
+   BluetoothServerSocket ss=bt.listenUsingRfcommWithServiceRecord("Bluetooth Chess",ID);
+   if(gen!=generation){ss.close();return;}server=ss;
+   runOnUiThread(()->{if(gen==generation){status="Hazırdır. Digər telefonda bu cihazı seçin: "+bt.getName();render();}});
+   BluetoothSocket s=ss.accept();ss.close();attach(s,gen);
+  }catch(Exception e){
+   runOnUiThread(()->{
+    if(gen!=generation)return;
+    stop();status="Oyun yaradıla bilmədi";render();
+    new AlertDialog.Builder(this).setTitle("Bluetooth server xətası")
+     .setMessage(e.getClass().getSimpleName()+": "+e.getMessage())
+     .setPositiveButton("Bağla",null).show();
+   });
+  }}).start();
  }
  void choose(){
   Set<BluetoothDevice> set=bt.getBondedDevices();List<BluetoothDevice> list=new ArrayList<>(set);
