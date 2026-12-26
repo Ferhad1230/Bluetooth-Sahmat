@@ -2,5 +2,5 @@ plugins { id 'com.android.application' }
 android {
  namespace 'az.chess'
  compileSdk 34
- defaultConfig { applicationId 'az.chess.bluetooth'; minSdk 26; targetSdk 33; versionCode 4; versionName '1.1.0' }
+ defaultConfig { applicationId 'az.chess.bluetooth'; minSdk 26; targetSdk 33; versionCode 5; versionName '1.2.0' }
 }
